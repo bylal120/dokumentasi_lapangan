@@ -80,7 +80,7 @@ class GaleriScreen extends StatelessWidget {
   void _bukaDetail(BuildContext context, FotoDokumentasi foto) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => DetailFotoScreen(foto: foto, pathFoto: foto.pathFoto),
+        builder: (_) => DetailFotoScreen(foto: foto, pathFoto: foto.pathTampil),
       ),
     );
   }

@@ -1,59 +1,130 @@
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import '../models/foto_dokumentasi.dart';
+import '../repositories/dokumentasi_repository.dart';
 import '../services/kamera_service.dart';
+import '../services/penyimpanan_service.dart';
 
-/// State galeri foto dokumentasi.
-///
-/// Menyimpan daftar [FotoDokumentasi] dan memberi tahu UI melalui
-/// [notifyListeners] setiap ada foto ditambah atau dihapus.
 class DokumentasiProvider extends ChangeNotifier {
-  DokumentasiProvider({KameraService? kameraService})
-    : _kameraService = kameraService ?? KameraService();
+  DokumentasiProvider({
+    DokumentasiRepository? repository,
+    KameraService? kameraService,
+    PenyimpananService? penyimpananService,
+  })  : _repository = repository ?? DokumentasiRepository(),
+        _kameraService = kameraService ?? KameraService(),
+        _penyimpanan = penyimpananService ?? PenyimpananService();
+
+  final DokumentasiRepository _repository;
   final KameraService _kameraService;
-  final List<FotoDokumentasi> _daftarFoto = [];
-  bool _sedangMemuat = false;
-  List<FotoDokumentasi> get daftarFoto => List.unmodifiable(_daftarFoto);
-  bool get sedangMemuat => _sedangMemuat;
-  bool get kosong => _daftarFoto.isEmpty;
+  final PenyimpananService _penyimpanan;
 
-  /// Mengambil foto dari kamera lalu menambahkannya ke galeri.
-  /// Mengembalikan true apabila foto berhasil ditambahkan.
-  Future<bool> tambahDariKamera() async {
-    return _tambahFoto(_kameraService.ambilDariKamera);
+  List<FotoDokumentasi> _daftar = [];
+  List<FotoDokumentasi> get daftar => List.unmodifiable(_daftar);
+
+  bool _memuat = false;
+  bool get memuat => _memuat;
+
+  // Kompatibilitas dengan GaleriScreen Pertemuan 10.
+  List<FotoDokumentasi> get daftarFoto => daftar;
+  bool get sedangMemuat => _memuat;
+  bool get kosong => _daftar.isEmpty;
+
+  Future<void> muat() async {
+    _memuat = true;
+    notifyListeners();
+    _daftar = await _repository.getAll();
+    _memuat = false;
+    notifyListeners();
   }
 
-  /// Memilih foto dari galeri lalu menambahkannya ke galeri.
-  /// Mengembalikan true apabila foto berhasil ditambahkan.
-  Future<bool> tambahDariGaleri() async {
-    return _tambahFoto(_kameraService.pilihDariGaleri);
+  Future<void> tambah(FotoDokumentasi foto) async {
+    await _repository.insert(foto);
+    await muat();
   }
 
-  Future<bool> _tambahFoto(Future<String?> Function() ambilFoto) async {
-    _sedangMemuat = true;
+  Future<void> perbarui(FotoDokumentasi foto) async {
+    await _repository.update(foto);
+    await muat();
+  }
+
+  Future<void> hapus(FotoDokumentasi foto) async {
+    await _repository.delete(foto.id);
+    final daftarPath = <String>{
+      foto.pathFoto,
+      if (foto.pathPermanen != null) foto.pathPermanen!,
+    };
+    for (final path in daftarPath) {
+      if (path.isEmpty) continue;
+      final berkas = File(path);
+      if (await berkas.exists()) {
+        await berkas.delete();
+      }
+    }
+    await muat();
+  }
+
+  /// Dipakai GaleriScreen (swipe/long press). Item dikeluarkan dari daftar
+  /// lebih dulu agar Dismissible tidak error.
+  Future<void> hapusFoto(String id) async {
+    final indeks = _daftar.indexWhere((f) => f.id == id);
+    if (indeks == -1) return;
+    final foto = _daftar[indeks];
+    _daftar = List.of(_daftar)..removeAt(indeks);
+    notifyListeners();
+    await hapus(foto);
+  }
+
+  Future<bool> tambahDariKamera() =>
+      _ambilDanSimpan(_kameraService.ambilDariKamera);
+
+  Future<bool> tambahDariGaleri() =>
+      _ambilDanSimpan(_kameraService.pilihDariGaleri);
+
+  Future<bool> _ambilDanSimpan(Future<String?> Function() ambilFoto) async {
+    _memuat = true;
     notifyListeners();
     try {
-      final pathFoto = await ambilFoto();
-      if (pathFoto == null) return false; // pengguna membatalkan
-      _daftarFoto.insert(0, FotoDokumentasi.dariPath(pathFoto));
-
+      final path = await ambilFoto();
+      if (path == null) return false; // pengguna membatalkan
+      final dasar = FotoDokumentasi.dariPath(path);
+      final permanen = await _penyimpanan.salinPermanen(path, dasar.id);
+      await _repository.insert(dasar.copyWith(pathPermanen: permanen));
       return true;
     } finally {
-      _sedangMemuat = false;
-      notifyListeners();
+      await muat();
     }
   }
 
-  /// Menghapus foto dengan [id] tertentu dari galeri.
-  void hapusFoto(String id) {
-    _daftarFoto.removeWhere((foto) => foto.id == id);
+  Future<void> cari(String kataKunci) async {
+    _daftar = kataKunci.trim().isEmpty
+        ? await _repository.getAll()
+        : await _repository.search(kataKunci.trim());
     notifyListeners();
   }
 
-  /// Mengganti judul foto dengan [id] tertentu.
-  void ubahJudul(String id, String judulBaru) {
-    final indeks = _daftarFoto.indexWhere((foto) => foto.id == id);
-    if (indeks == -1) return;
-    _daftarFoto[indeks] = _daftarFoto[indeks].copyWith(judul: judulBaru);
+  Future<void> urutkan({required bool terbaruDulu}) async {
+    _daftar = await _repository.getAllTerurut(terbaruDulu: terbaruDulu);
     notifyListeners();
+  }
+
+  Future<void> imporDataContoh() async {
+    final sekarang = DateTime.now();
+    await _repository.insertBatch([
+      FotoDokumentasi(
+        id: 'contoh-1',
+        pathFoto: '',
+        judul: 'Contoh: Gerbang Kampus',
+        keterangan: 'Data contoh hasil impor batch',
+        waktuAmbil: sekarang,
+      ),
+      FotoDokumentasi(
+        id: 'contoh-2',
+        pathFoto: '',
+        judul: 'Contoh: Ruang Praktikum',
+        keterangan: 'Data contoh hasil impor batch',
+        waktuAmbil: sekarang.subtract(const Duration(minutes: 5)),
+      ),
+    ]);
+    await muat();
   }
 }
