@@ -1,26 +1,27 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'providers/dokumentasi_provider.dart';
-import 'screens/galeri_screen.dart';
+import 'screens/katalog_screen.dart';
 
 void main() {
-  runApp(const MyApp());
+  runApp(const DokumentasiLapanganApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+class DokumentasiLapanganApp extends StatelessWidget {
+  const DokumentasiLapanganApp({super.key});
+
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider(
       create: (_) => DokumentasiProvider(),
       child: MaterialApp(
-        title: 'Dokumentasi Lapangan',
+        title: 'Katalog Dokumentasi Lapangan',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+          colorSchemeSeed: Colors.teal,
           useMaterial3: true,
         ),
-        home: const GaleriScreen(),
+        home: const KatalogScreen(),
       ),
     );
   }
